@@ -301,7 +301,24 @@ def cmd_analyze(*args: str) -> None:
     print(json.dumps(summary, indent=2, ensure_ascii=False))
 
 
-COMMANDS = {"totals": cmd_totals, "universe": cmd_universe, "dart": cmd_dart, "backtest": cmd_backtest, "analyze": cmd_analyze}
+def cmd_robustness(*args: str) -> None:
+    from gfb import report
+    from gfb.params import VARIANTS
+    if "--dry-run" not in args:
+        require_prereg()
+    cfg = primary_config()
+    inputs = load_inputs(need_nflx_panel=True)
+    primary = analyze(inputs, cfg)
+    t = report.robustness_table(inputs, VARIANTS, primary)
+    OUT.mkdir(exist_ok=True)
+    t.to_csv(OUT / "robustness.csv", index=False, encoding="utf-8-sig")
+    report.jackknife_r(inputs, cfg).to_csv(OUT / "jackknife.csv", encoding="utf-8-sig")
+    cov = report.coverage_diagnostic(inputs, cfg)
+    (OUT / "coverage.json").write_text(json.dumps(cov, indent=2))
+    print(t.to_string()); print(cov)
+
+
+COMMANDS = {"totals": cmd_totals, "universe": cmd_universe, "dart": cmd_dart, "backtest": cmd_backtest, "analyze": cmd_analyze, "robustness": cmd_robustness}
 
 
 def main(argv: list[str]) -> None:

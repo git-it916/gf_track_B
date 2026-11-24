@@ -30,3 +30,54 @@ def plot_boundary(result, bench, path: Path, r_band: tuple[float, float] | None 
     fig.tight_layout()
     fig.savefig(path, dpi=150)
     plt.close(fig)
+
+
+def robustness_table(inputs, variants: dict, primary) -> pd.DataFrame:
+    """One row per variant; a failing variant is recorded as 'error: …' instead of stopping the table."""
+    from gfb.params import PHI_PRIMARY
+    from gfb.run import analyze
+
+    def row(name: str, res) -> dict:
+        return {"variant": name, "n_units": len(res.units), "r": res.r[PHI_PRIMARY], "d_star_mid": res.d_star.loc["mid", PHI_PRIMARY],
+                "count45": res.count45, "verdict": res.verdict, "same_verdict": res.verdict == primary.verdict}
+
+    rows = [row("primary", primary)]
+    for name, cfg in variants.items():
+        try:
+            rows.append(row(name, analyze(inputs, cfg)))
+        except Exception as ex:  # record and continue: one bad variant must not hide the others
+            rows.append({"variant": name, "n_units": 0, "r": np.nan, "d_star_mid": np.nan, "count45": 0,
+                         "verdict": f"error: {type(ex).__name__}: {ex}"[:200], "same_verdict": False})
+    t = pd.DataFrame(rows)
+    return t.astype({"same_verdict": bool})
+
+
+def jackknife_r(inputs, cfg) -> pd.Series:
+    """Leave-one-unit-out r (curve held fixed)."""
+    from gfb.params import PHI_PRIMARY
+    from gfb.run import analyze
+    res = analyze(inputs, cfg)
+    u = res.units.set_index("unit_id")
+    if cfg.aggregation == "mean_of_ratios":
+        ratios = u.hours / u.pay
+        return pd.Series({k: ratios.drop(k).mean() / res.eta_ref for k in u.index})
+    H, P = u.hours.sum(), u.pay.sum()
+    return pd.Series({k: (H - u.hours[k]) / (P - u.pay[k]) / res.eta_ref for k in u.index}, name=f"r_phi{PHI_PRIMARY}")
+
+
+def coverage_diagnostic(inputs, cfg) -> dict:
+    """Do units with a reported cost differ in lifetime hours from units without one? (cost-reporting selection)"""
+    from scipy.stats import mannwhitneyu
+    from gfb import titles
+    from gfb.run import _hours, analyze
+    res = analyze(inputs, cfg)
+    du = titles.decision_units(inputs.labels, cfg)
+    hours, _ = _hours(inputs, cfg, du, res.fit)
+    unit_h = du.assign(h=du.title_id.map(hours)).groupby("unit_id").h.sum()
+    with_c = unit_h[unit_h.index.isin(res.units.unit_id)]
+    without = unit_h[~unit_h.index.isin(res.units.unit_id)]
+    p = float(mannwhitneyu(with_c, without).pvalue) if len(with_c) and len(without) else float("nan")
+    ratio = float(with_c.median() / without.median()) if len(with_c) and len(without) else float("nan")
+    return {"median_ratio": ratio, "p_value": p, "n_with": int(len(with_c)), "n_without": int(len(without)),
+            "median_hours_with": float(with_c.median()) if len(with_c) else float("nan"),
+            "median_hours_without": float(without.median()) if len(without) else float("nan")}
