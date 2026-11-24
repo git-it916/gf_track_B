@@ -62,3 +62,25 @@ def test_load_all_keeps_dates_across_formats(tmp_path):
         _write(tmp_path / "engagement" / f"engagement_{p}.xlsx", {"Engagement" if p == "2023H1" else "Shows": [row]}, header=hdr)
     e = load_all(tmp_path)
     assert e.release_date.notna().all() and (e.release_date == pd.Timestamp("2023-01-05")).all()
+
+
+import json
+from gfb.ingest import netflix_total_hours, fx_annual
+
+
+def test_total_hours_adds_footnote_other_once():
+    eng = pd.DataFrame({"period": ["2025H1", "2025H2", "2025H2"], "hours": [100, 200, 10], "is_other": [False, False, True]})
+    assert netflix_total_hours(eng, 2025, include_other=True) == 100 + 662_600_000 + 210
+    assert netflix_total_hours(eng, 2025, include_other=False) == 300
+
+
+def test_total_hours_unknown_other_raises():
+    eng = pd.DataFrame({"period": ["2023H1", "2023H2"], "hours": [1, 2], "is_other": [False, False]})
+    with pytest.raises(ValueError, match="2023H1"):
+        netflix_total_hours(eng, 2023, include_other=True)
+
+
+def test_fx_annual(tmp_path):
+    p = tmp_path / "fx.json"
+    p.write_text(json.dumps({"rates": {"2023-01-02": {"KRW": 1300}, "2023-06-01": {"KRW": 1310}, "2024-01-02": {"KRW": 1400}}}))
+    assert fx_annual(p) == {2023: 1305.0, 2024: 1400.0}

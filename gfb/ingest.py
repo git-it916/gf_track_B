@@ -77,3 +77,54 @@ def load_all(raw_dir: Path) -> pd.DataFrame:
     if missing:
         raise FileNotFoundError(f"missing engagement reports: {missing}")
     return pd.concat([load_report(p, per) for p, per in zip(paths, PERIOD_ORDER)], ignore_index=True)
+
+
+def netflix_total_hours(eng: pd.DataFrame, year: int, include_other: bool) -> float:
+    """H_N for a fiscal year: both halves; Other rows from file, else from footnote, else error."""
+    total = 0.0
+    for period in (f"{year}H1", f"{year}H2"):
+        rows = eng[eng.period == period]
+        if rows.empty:
+            raise ValueError(f"no rows for {period}")
+        total += rows.loc[~rows.is_other, "hours"].sum()
+        if not include_other:
+            continue
+        if rows.is_other.any():
+            total += rows.loc[rows.is_other, "hours"].sum()
+        elif period in OTHER_FOOTNOTE_HOURS:
+            total += OTHER_FOOTNOTE_HOURS[period]
+        else:
+            raise ValueError(f"Other hours unknown for {period}")
+    return float(total)
+
+
+def load_financials(path: Path) -> pd.DataFrame:
+    return pd.read_csv(path).set_index("year")[["revenue", "content_amortization", "operating_income"]]
+
+
+def fx_annual(path: Path) -> dict[int, float]:
+    rates = json.loads(Path(path).read_text(encoding="utf-8"))["rates"]
+    s = pd.Series({pd.Timestamp(d): v["KRW"] for d, v in rates.items()})
+    return {int(y): float(v) for y, v in s.groupby(s.index.year).mean().items()}
+
+
+def load_cpi(path: Path) -> dict[int, float]:
+    df = pd.read_csv(path)
+    return {int(y): float(c) for y, c in zip(df.year, df.cpi)}
+
+
+def fetch_missing(manifest: Path, raw_dir: Path) -> list[str]:
+    """Download manifest files that are absent; warn on hash mismatch for stable sources only."""
+    import requests
+    got = []
+    for row in pd.read_csv(manifest).itertuples():
+        dest = Path(raw_dir) / row.path
+        if not dest.exists():
+            r = requests.get(row.url, timeout=60, headers={"User-Agent": "gf-track-b-research/0.1"})
+            r.raise_for_status()
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(r.content)
+            got.append(row.path)
+        if row.path.startswith(("engagement/", "wiki/")) and hashlib.sha256(dest.read_bytes()).hexdigest() != row.sha256:
+            print(f"warning: hash mismatch {row.path}")
+    return got

@@ -1,0 +1,5 @@
+year,cpi,source
+2023,304.702,"BLS CPI-U CUUR0000SA0 annual avg; consistent with 2024/2023 change 2.95% (BLS SPM table)"
+2024,313.689,"BLS API v1 monthly mean, 12 months (2026-11-24)"
+2025,321.943,"BLS API v1 monthly mean, 11 months: Oct-2025 not collected (lapse in appropriations)"
+2026,332.769,"BLS API v1 monthly mean Jan-Oct 2026"
