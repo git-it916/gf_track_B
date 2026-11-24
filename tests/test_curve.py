@@ -76,3 +76,13 @@ def test_lifetime_share_and_discount():
     fit = CurveFit("weibull", 120.0, 0.6, 0.0, 0.0, 1)
     assert lifetime_share(fit, 365, 1461, 1.1) == pytest.approx(weibull_cdf(np.array([365.0]), 120, .6)[0] / (weibull_cdf(np.array([1461.0]), 120, .6)[0] * 1.1))
     assert discount_factor(fit, 0.0) == 1.0 and 0.8 < discount_factor(fit, 0.08) < 1.0
+
+
+def test_discount_factor_uses_primary_lifetime_definition():
+    fit = CurveFit("weibull", 120.0, 0.6, 0.0, 0.0, 1)
+    t = np.linspace(0, 1461, 1462); F = weibull_cdf(t, 120, 0.6); mid = (t[1:] + t[:-1]) / 2
+    within = ((1.08 ** (-mid / 365)) * np.diff(F)).sum() / F[-1]
+    expected = within / 1.1 + (1 - 1 / 1.1) * 1.08 ** (-1826 / 365)
+    assert discount_factor(fit, 0.08, horizon_days=1461, tail_factor=1.1) == pytest.approx(expected, rel=1e-4)
+    power_law = CurveFit("weibull", 1e58, 0.2, 0.0, 0.0, 1)          # degenerate real-data regime: F(∞) mass dominates
+    assert 0.7 < discount_factor(power_law, 0.08, horizon_days=1461, tail_factor=1.1) < 1.0

@@ -114,15 +114,23 @@ def lifetime_share(fit: CurveFit, n_days: int, horizon_days: int, tail_factor: f
     return float(F[0] / (F[1] * tail_factor))
 
 
-def discount_factor(fit: CurveFit, rate: float) -> float:
-    """E_F[(1+rate)^(-t/365)] over the fitted lifetime curve (mass beyond 100 years discounted at the end)."""
+def discount_factor(fit: CurveFit, rate: float, horizon_days: int | None = None, tail_factor: float = 1.0) -> float:
+    """PV factor E[(1+rate)^(-t/365)] of the viewing-time distribution.
+
+    With a horizon (primary definition): the fitted curve normalised within [0, horizon] carries weight 1/TF and the
+    tail (1 − 1/TF) is placed one year after the horizon. Without: the curve's own lifetime (unstable if the fit is a
+    power law with no saturation)."""
     if rate == 0:
         return 1.0
-    t = np.linspace(0.0, 36500.0, 36501)
+    end = float(horizon_days) if horizon_days is not None else 36500.0
+    t = np.linspace(0.0, end, int(end) + 1)
     F = fit.cdf(t)
     mid = (t[1:] + t[:-1]) / 2
-    pv = ((1 + rate) ** (-mid / 365) * np.diff(F)).sum() + (1 - F[-1]) * (1 + rate) ** (-100)
-    return float(pv)
+    pv = ((1 + rate) ** (-mid / 365) * np.diff(F)).sum()
+    if horizon_days is None:
+        return float(pv + (1 - F[-1]) * (1 + rate) ** (-100))
+    tail_t = horizon_days + 365
+    return float(pv / F[-1] / tail_factor + (1 - 1 / tail_factor) * (1 + rate) ** (-tail_t / 365))
 
 
 def backtest(panel: pd.DataFrame, cohorts: dict[str, list[str]], family: str, sequel_dummy: bool,

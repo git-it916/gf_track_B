@@ -26,3 +26,20 @@ def simulate_panel(n=120, scale=120.0, shape=0.6, boost=1.0, seed=0, family="wei
     panel = add_sequel_flags(pd.DataFrame(rows), labels)
     panel = panel.assign(hours=panel.hours * np.where(panel.sequel == 1, boost, 1.0))
     return panel, H, labels
+
+
+import pytest
+
+
+@pytest.fixture
+def sim_inputs():
+    from gfb.run import Inputs
+    panel, H, lab = simulate_panel(n=80)
+    labels = lab.assign(stratum="scripted_series", contract_type="1", release_pattern="binge")
+    sample = labels[(labels.release_date >= "2023-01-01") & (labels.release_date <= "2025-12-31")]
+    costs = pd.DataFrame({"cost_id": sample.title_id, "title_ids": [[t] for t in sample.title_id], "amount": 1_000_000,
+                          "currency": "USD", "basis": "payment", "amount_low": np.nan, "amount_high": np.nan, "grade": "C",
+                          "source_url": "http://x", "source_date": "2024-01-01"})
+    fin = pd.DataFrame({"revenue": [45.0], "content_amortization": [15.0], "operating_income": [12.0]}, index=[2025])
+    return Inputs(panel=panel, labels=labels, costs=costs, runtime_h=pd.Series(1.0, index=labels.title_id),
+                  fin=fin, total_hours={(2025, True): 180.0}, fx={2025: 1400.0}, nflx_tv_panel=None)
