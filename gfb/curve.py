@@ -110,11 +110,16 @@ def _fit(panel: pd.DataFrame, family: str, sequel_dummy: bool, power_law: bool):
 def fit_curve(panel: pd.DataFrame, family: str = "weibull", sequel_dummy: bool = True) -> CurveFit:
     """MLE of the decay curve. For Weibull the power-law limit (scale → ∞) is fitted explicitly and kept when it is at
     least as likely or the finite fit runs to the boundary (scale > 100 × max observed t)."""
-    s, k, b, ll = _fit(panel, family, sequel_dummy, power_law=False)
-    if family == "weibull":
-        ps, pk, pb, pll = _fit(panel, family, sequel_dummy, power_law=True)
-        if pll >= ll - 1e-6 or s > 100 * panel.t_end.max():
-            s, k, b, ll = ps, pk, pb, pll
+    if family != "weibull":
+        s, k, b, ll = _fit(panel, family, sequel_dummy, power_law=False)
+        return CurveFit(family, s, k, b, ll, int(panel.title_id.nunique()))
+    ps, pk, pb, pll = _fit(panel, family, sequel_dummy, power_law=True)
+    try:
+        s, k, b, ll = _fit(panel, family, sequel_dummy, power_law=False)
+    except RuntimeError:  # finite fit drifting to the boundary = the power-law limit
+        s, k, b, ll = ps, pk, pb, pll
+    if pll >= ll - 1e-6 or s > 100 * panel.t_end.max():
+        s, k, b, ll = ps, pk, pb, pll
     return CurveFit(family, s, k, b, ll, int(panel.title_id.nunique()))
 
 

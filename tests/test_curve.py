@@ -115,3 +115,17 @@ def test_fit_recovers_power_law_limit_and_sequel_effect():
     assert not np.isfinite(fit.scale)                                  # boundary detected → explicit power-law limit
     assert fit.shape == pytest.approx(0.2, rel=0.01)
     assert fit.beta == pytest.approx(np.log(1.5), abs=0.01)
+
+
+def test_fit_falls_back_to_power_law_when_finite_fit_runs_off(monkeypatch):
+    import gfb.curve as C
+    real = C._fit
+
+    def flaky(panel, family, sequel_dummy, power_law):
+        if not power_law:
+            raise RuntimeError("curve fit did not converge: Maximum number of iterations has been exceeded.")
+        return real(panel, family, sequel_dummy, power_law)
+
+    monkeypatch.setattr(C, "_fit", flaky)
+    fit = C.fit_curve(_powerlaw_panel(), "weibull", True)
+    assert not np.isfinite(fit.scale) and fit.shape == pytest.approx(0.2, rel=0.01)
