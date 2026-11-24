@@ -81,3 +81,19 @@ def coverage_diagnostic(inputs, cfg) -> dict:
     return {"median_ratio": ratio, "p_value": p, "n_with": int(len(with_c)), "n_without": int(len(without)),
             "median_hours_with": float(with_c.median()) if len(with_c) else float("nan"),
             "median_hours_without": float(without.median()) if len(without) else float("nan")}
+
+
+def layer2_table(result, bench) -> pd.DataFrame:
+    """Producer-side risk at h=mid, φ=PHI_PRIMARY over the d grid; cost-weighted (primary) and equal-weighted."""
+    from gfb.params import CRRA_W, D_GRID, PHI_PRIMARY
+    from gfb.valuation import breakeven_crra, producer_risk
+    u = result.units
+    v = (bench.h["mid"] * u.hours / u.pay).to_numpy()
+    pay = u.pay.to_numpy()
+    rows = []
+    for d in D_GRID:
+        risk = producer_risk(v, d, PHI_PRIMARY, weights=pay)
+        x = d * PHI_PRIMARY * v
+        gam = {f"gamma_star_w{w}": breakeven_crra(x, PHI_PRIMARY, w, weights=pay) for w in CRRA_W}
+        rows.append({"d": d, **risk, **gam})
+    return pd.DataFrame(rows)

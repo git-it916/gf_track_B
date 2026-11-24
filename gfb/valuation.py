@@ -150,3 +150,38 @@ def verdict(n_positive: int, n_units: int) -> str:
     if n_units < MIN_UNITS_FOR_VERDICT:
         return "underpowered"
     return "support" if n_positive >= SUPPORT_MIN else "reject" if n_positive <= REJECT_MAX else "depends"
+
+
+def producer_risk(v: np.ndarray, d: float, phi: float, weights: np.ndarray | None = None) -> dict:
+    """Keep-IP outcome per unit of producer cost x = d·φ·v; loss probability and expected shortfall (plain and weighted)."""
+    x = d * phi * np.asarray(v, float)
+    w = np.ones_like(x) if weights is None else np.asarray(weights, float)
+    loss, short = (x < 1).astype(float), np.maximum(0.0, 1 - x)
+    return {"p_loss": float(loss.mean()), "p_loss_w": float((w * loss).sum() / w.sum()),
+            "es": float(short.mean()), "es_w": float((w * short).sum() / w.sum())}
+
+
+def _crra(c: np.ndarray, g: float) -> np.ndarray:
+    return np.log(c) if abs(g - 1) < 1e-9 else c ** (1 - g) / (1 - g)
+
+
+def breakeven_crra(x: np.ndarray, sure: float, w: float, weights: np.ndarray | None = None, gamma_max: float = 50.0) -> float:
+    """γ* at which a CRRA producer with wealth K/w is indifferent between keeping IP (x) and the sure payment."""
+    from scipy.optimize import brentq
+    x = np.asarray(x, float)
+    p = np.full(len(x), 1 / len(x)) if weights is None else np.asarray(weights, float) / np.sum(weights)
+    if (p * x).sum() <= sure:
+        return 0.0
+    w0 = 1 / w
+    keep, safe = w0 - 1 + x, w0 - 1 + sure
+    if keep.min() <= 0:
+        raise ValueError("final wealth ≤ 0 under keep-IP; w too large")
+    scale = safe  # normalise wealth so utilities stay finite for large γ
+
+    def diff(g: float) -> float:
+        return float((p * _crra(keep / scale, g)).sum() - _crra(np.array([1.0]), g)[0])
+
+    lo, hi = 1e-6, gamma_max
+    if diff(lo) * diff(hi) > 0:
+        return float("inf")
+    return float(brentq(diff, lo, hi))

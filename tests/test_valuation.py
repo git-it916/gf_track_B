@@ -124,3 +124,25 @@ def test_squid_game_s1_sanity():
     assert breakeven_d(r, 1.0) == pytest.approx(0.15168, rel=1e-3)
     assert breakeven_d(r, M["mid"]) == pytest.approx(0.08373, rel=1e-3)
     assert grid_45({p: r for p in PHI_GRID}, M).positive.sum() == 45
+
+
+from gfb.valuation import producer_risk, breakeven_crra
+
+
+def test_producer_risk_simple():
+    r = producer_risk(np.array([0.5, 2.0]), d=1.0, phi=1.0, weights=np.array([3.0, 1.0]))
+    assert r == pytest.approx({"p_loss": 0.5, "p_loss_w": 0.75, "es": 0.25, "es_w": 0.375})
+
+
+def test_breakeven_crra_uses_cost_weights():
+    x, w8 = np.array([0.5, 2.0]), np.array([3.0, 1.0])     # equal-weight mean 1.25 > 1.1, cost-weighted mean 0.875 < 1.1
+    assert breakeven_crra(x, 1.1, 0.25) > 0
+    assert breakeven_crra(x, 1.1, 0.25, weights=w8) == 0.0
+
+
+def test_breakeven_crra_edges_and_monotonicity():
+    assert breakeven_crra(np.array([1.0, 1.1]), sure=1.1, w=0.25) == 0.0          # mean ≤ sure → no premium needed
+    assert breakeven_crra(np.full(10, 1.3), sure=1.1, w=0.25) == np.inf            # riskless and better → never indifferent
+    x = np.array([0.1, 0.2, 3.3])                                                  # mean 1.2 > sure 1.1
+    g_small, g_big = breakeven_crra(x, 1.1, w=0.1), breakeven_crra(x, 1.1, w=0.5)
+    assert 0 < g_big < g_small                                                     # bigger bet relative to wealth → lower γ*

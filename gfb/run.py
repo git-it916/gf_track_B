@@ -318,7 +318,21 @@ def cmd_robustness(*args: str) -> None:
     print(t.to_string()); print(cov)
 
 
-COMMANDS = {"totals": cmd_totals, "universe": cmd_universe, "dart": cmd_dart, "backtest": cmd_backtest, "analyze": cmd_analyze, "robustness": cmd_robustness}
+def cmd_layer2(*args: str) -> None:
+    from gfb import report
+    if "--dry-run" not in args:
+        require_prereg()
+    cfg = primary_config()
+    inputs = load_inputs()
+    res = analyze(inputs, cfg)
+    bench = netflix_benchmarks(inputs.fin.loc[cfg.bench_year], inputs.total_hours[(cfg.bench_year, cfg.include_other)])
+    t = report.layer2_table(res, bench)
+    OUT.mkdir(exist_ok=True)
+    t.to_csv(OUT / "layer2.csv", index=False, encoding="utf-8-sig")
+    print(t.to_string())
+
+
+COMMANDS = {"totals": cmd_totals, "universe": cmd_universe, "dart": cmd_dart, "backtest": cmd_backtest, "analyze": cmd_analyze, "robustness": cmd_robustness, "layer2": cmd_layer2}
 
 
 def main(argv: list[str]) -> None:
