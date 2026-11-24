@@ -71,3 +71,56 @@ def test_flag_lower_bounds(tmp_path):
                          "c2,B,90000000000,KRW,payment,,,C,http://y,2024-01-01,q,me\n")
     f = flag_lower_bounds(c, pd.Series({"A": 7_500_000_000.0})).set_index("cost_id")
     assert f.loc["c1", "lb_violation"] and not f.loc["c2", "lb_violation"]
+
+
+import numpy as np
+from gfb.params import PHI_GRID
+from gfb.valuation import build_units, relative_efficiency, breakeven_d, grid_45, verdict
+
+M = {"low": 1.0, "mid": 1.8115009311195611, "high": 2.751344493777496}
+
+
+def test_build_units_bundles_franchise_and_drops_partial_cost():
+    seasons = pd.DataFrame({"title_id": ["gc1", "gc2", "bk1", "x1", "x2"], "unit_id": ["gc", "gc", "bk", "x", "x"]})
+    hours = pd.Series({"gc1": 300.0, "gc2": 100.0, "bk1": 50.0, "x1": 10.0, "x2": 5.0})
+    units, excl = build_units(seasons, hours, pd.Series({"gc1": 10.0, "gc2": 5.0, "bk1": 2.0, "x1": 1.0}))
+    assert units.set_index("unit_id").loc["gc", ["hours", "pay", "n_seasons"]].tolist() == [400.0, 15.0, 2]
+    assert excl.set_index("unit_id").loc["x", "reason"] == "missing_cost" and "x" not in units.unit_id.values
+
+
+def test_relative_efficiency_aggregations():
+    u = pd.DataFrame({"hours": [100.0, 300.0], "pay": [10.0, 60.0]})
+    assert relative_efficiency(u, 5.0) == pytest.approx(400 / 70 / 5)
+    assert relative_efficiency(u, 5.0, "mean_of_ratios") == pytest.approx(1.5)
+
+
+def test_grid_45_counts_and_verdict():
+    g = grid_45({p: 2.0 for p in PHI_GRID}, M)       # low d>0.5 →3, mid d>0.276 →4, high d>0.182 →5; ×3 φ
+    assert len(g) == 45 and g.positive.sum() == 36 and verdict(36, 20) == "support"
+
+
+def test_grid_boundary_is_not_positive():
+    g = grid_45({p: 2.5 for p in PHI_GRID}, M)       # low h, d=0.4 → exactly 1.0
+    assert not g[(g.h == "low") & (g.d == 0.4)].positive.any()
+
+
+@pytest.mark.parametrize("n,expected", [(30, "support"), (29, "depends"), (16, "depends"), (15, "reject")])
+def test_verdict_thresholds(n, expected):
+    assert verdict(n, 20) == expected
+
+
+def test_verdict_underpowered():
+    assert verdict(45, 9) == "underpowered"
+
+
+def test_put_call_parity_identity():
+    x = np.random.default_rng(1).lognormal(0, 1.5, 100_000); d, phi = 0.6, 1.1
+    C, P = np.maximum(d * x - phi, 0).mean(), np.maximum(phi - d * x, 0).mean()
+    assert C - P == pytest.approx((d * x).mean() - phi, abs=1e-12)
+
+
+def test_squid_game_s1_sanity():
+    r = 0.08550677429449294 * (1.65e9 / 21.4e6)       # h_low(FY2025) × η_pay
+    assert breakeven_d(r, 1.0) == pytest.approx(0.15168, rel=1e-3)
+    assert breakeven_d(r, M["mid"]) == pytest.approx(0.08373, rel=1e-3)
+    assert grid_45({p: r for p in PHI_GRID}, M).positive.sum() == 45

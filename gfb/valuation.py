@@ -111,3 +111,42 @@ def flag_lower_bounds(costs: pd.DataFrame, bounds: pd.Series | None) -> pd.DataF
         b = bounds.reindex(r.title_ids).dropna()
         return bool(len(b) and r.amount < b.sum())
     return costs.assign(lb_violation=[viol(r) for r in costs.itertuples()])
+
+
+def build_units(seasons: pd.DataFrame, hours: pd.Series, pay: pd.Series) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Aggregate seasons to decision units; a unit with any season lacking cost (or hours) is excluded whole."""
+    s = seasons.assign(hours=seasons.title_id.map(hours), pay=seasons.title_id.map(pay))
+    units, excl = [], []
+    for uid, g in s.groupby("unit_id", sort=True):
+        if g.pay.isna().any():
+            excl.append((uid, "missing_cost"))
+        elif g.hours.isna().any():
+            excl.append((uid, "missing_hours"))
+        else:
+            units.append((uid, float(g.hours.sum()), float(g.pay.sum()), len(g)))
+    return (pd.DataFrame(units, columns=["unit_id", "hours", "pay", "n_seasons"]),
+            pd.DataFrame(excl, columns=["unit_id", "reason"]))
+
+
+def relative_efficiency(units: pd.DataFrame, eta_ref: float, aggregation: str = "ratio_of_sums") -> float:
+    if aggregation == "mean_of_ratios":
+        return float((units.hours / units.pay).mean() / eta_ref)
+    return float(units.hours.sum() / units.pay.sum() / eta_ref)
+
+
+def breakeven_d(r: float, m: float, discount: float = 1.0) -> float:
+    return 1.0 / (m * r * discount)
+
+
+def grid_45(r_by_phi: dict[float, float], m: dict[str, float], discount: float = 1.0) -> pd.DataFrame:
+    from gfb.params import D_GRID, H_KEYS
+    rows = [(h, d, phi, d * m[h] * r_by_phi[phi] * discount - 1.0) for h in H_KEYS for d in D_GRID for phi in r_by_phi]
+    g = pd.DataFrame(rows, columns=["h", "d", "phi", "value"])
+    return g.assign(positive=g.value > 1e-12)
+
+
+def verdict(n_positive: int, n_units: int) -> str:
+    from gfb.params import MIN_UNITS_FOR_VERDICT, REJECT_MAX, SUPPORT_MIN
+    if n_units < MIN_UNITS_FOR_VERDICT:
+        return "underpowered"
+    return "support" if n_positive >= SUPPORT_MIN else "reject" if n_positive <= REJECT_MAX else "depends"
