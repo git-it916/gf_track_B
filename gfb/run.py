@@ -332,7 +332,48 @@ def cmd_layer2(*args: str) -> None:
     print(t.to_string())
 
 
-COMMANDS = {"totals": cmd_totals, "universe": cmd_universe, "dart": cmd_dart, "backtest": cmd_backtest, "analyze": cmd_analyze, "robustness": cmd_robustness, "layer2": cmd_layer2}
+def cmd_strata(*args: str) -> None:
+    if "--dry-run" not in args:
+        require_prereg()
+    cfg = primary_config()
+    inputs = load_inputs()
+    rows = []
+    for st in ("film", "unscripted"):
+        res = analyze(inputs, replace(cfg, stratum=st))
+        rows.append({"stratum": st, "n_units": len(res.units), "r": res.r[PHI_PRIMARY],
+                     "d_star_mid": res.d_star.loc["mid", PHI_PRIMARY], "curve_fallback": res.curve_fallback})
+    OUT.mkdir(exist_ok=True)
+    pd.DataFrame(rows).to_csv(OUT / "strata.csv", index=False, encoding="utf-8-sig")
+    print(pd.DataFrame(rows).to_string())
+
+
+def cmd_cases() -> None:
+    from gfb import report
+    from gfb.params import KPDH_PAY_USD, SG_S1_HOURS_28D, SG_S1_PAY_USD
+    eng = ingest.load_all(RAW)
+    fin = ingest.load_financials(MANUAL / "netflix_financials.csv")
+    bench = netflix_benchmarks(fin.loc[2025], ingest.netflix_total_hours(eng, 2025, True))
+    top = pd.read_csv(RAW / "top10/all-weeks-global.tsv", sep="	")
+    sg4 = top[(top.season_title == "Squid Game: Season 1") & top.cumulative_weeks_in_top_10.between(1, 4)].weekly_hours_viewed.sum()
+    kpdh = float(eng[eng.title_en == "KPop Demon Hunters"].hours.sum())
+    t = pd.concat([report.case_table(SG_S1_HOURS_28D, SG_S1_PAY_USD, bench).assign(case="Squid Game S1 (28 days)", top10_first4w=sg4)]
+                  + [report.case_table(kpdh, p, bench).assign(case=f"KPop Demon Hunters (obs to 2026H1, pay ${p/1e6:.0f}M)")
+                     for p in KPDH_PAY_USD], ignore_index=True)
+    labels = load_labels()
+    panel = korean_panel(eng, labels)
+    cp, _ = titles.curve_panel(panel, labels, PRIMARY)
+    fit = fit_curve(cp, PRIMARY.curve_family, PRIMARY.sequel_dummy)
+    du = titles.decision_units(labels, PRIMARY).merge(labels[["title_id", "release_date"]])
+    names = eng[eng.title_id.isin(du.title_id)] if "title_id" in eng else korean_ided(eng)
+    rel = dict(zip(names[names.title_id.isin(du.title_id)].title_en, names[names.title_id.isin(du.title_id)].release_date))
+    shape = report.early_shape_check(top, fit, rel)
+    OUT.mkdir(exist_ok=True)
+    t.to_csv(OUT / "cases.csv", index=False, encoding="utf-8-sig")
+    shape.to_csv(OUT / "early_shape.csv", index=False, encoding="utf-8-sig")
+    print(t.to_string()); print(shape.to_string())
+
+
+COMMANDS = {"totals": cmd_totals, "universe": cmd_universe, "dart": cmd_dart, "backtest": cmd_backtest, "analyze": cmd_analyze, "robustness": cmd_robustness, "layer2": cmd_layer2, "strata": cmd_strata, "cases": cmd_cases}
 
 
 def main(argv: list[str]) -> None:

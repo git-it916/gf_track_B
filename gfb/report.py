@@ -97,3 +97,30 @@ def layer2_table(result, bench) -> pd.DataFrame:
         gam = {f"gamma_star_w{w}": breakeven_crra(x, PHI_PRIMARY, w, weights=pay) for w in CRRA_W}
         rows.append({"d": d, **risk, **gam})
     return pd.DataFrame(rows)
+
+
+def case_table(hours: float, pay_usd: float, bench) -> pd.DataFrame:
+    """Single-title check: d* = 1/(h·η_pay) per h and how many of the 15 (d, φ) cells are positive (payment basis)."""
+    from gfb.params import D_GRID, H_KEYS, PHI_GRID
+    eta = hours / pay_usd
+    rows = []
+    for k in H_KEYS:
+        he = bench.h[k] * eta
+        rows.append({"h": k, "h_eta": he, "d_star": 1 / he,
+                     "positive_cells_of_15": sum(d * he > 1 + 1e-12 for d in D_GRID for _ in PHI_GRID)})
+    return pd.DataFrame(rows)
+
+
+def early_shape_check(top10: pd.DataFrame, fit, releases: dict) -> pd.DataFrame:
+    """Shape check only: share of week 1 in the first 4 Top-10 weeks, observed vs. fitted curve."""
+    rows = []
+    for title, rel in releases.items():
+        g = top10[top10.season_title == title].sort_values("week")
+        g = g[g.cumulative_weeks_in_top_10.isin([1, 2, 3, 4])]
+        if g.cumulative_weeks_in_top_10.tolist() != [1, 2, 3, 4]:
+            continue
+        d1 = (pd.Timestamp(g.week.iloc[0]) - pd.Timestamp(rel)).days + 1
+        F = fit.cdf(np.array([float(d1), float(d1 + 21)]))
+        rows.append({"season_title": title, "d1": d1, "obs_share": g.weekly_hours_viewed.iloc[0] / g.weekly_hours_viewed.sum(),
+                     "fit_share": F[0] / F[1]})
+    return pd.DataFrame(rows, columns=["season_title", "d1", "obs_share", "fit_share"])

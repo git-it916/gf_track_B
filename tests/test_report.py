@@ -23,3 +23,31 @@ def test_jackknife_length(sim_inputs):
 
 def test_coverage_diagnostic_keys(sim_inputs):
     assert {"median_ratio", "p_value", "n_with", "n_without"} <= set(coverage_diagnostic(sim_inputs, PRIMARY))
+
+
+import pytest
+from gfb.valuation import Bench
+from gfb.report import case_table
+
+
+def test_case_table_squid_game():
+    b = Bench(eta_N=11.694979821784775, h={"low": 0.08550677429449294, "mid": 0.15489560125150412, "high": 0.23525859263582824},
+              m={"low": 1.0, "mid": 1.8115009311195611, "high": 2.751344493777496})
+    t = case_table(1.65e9, 21.4e6, b).set_index("h")
+    assert t.d_star.tolist() == pytest.approx([0.15168, 0.08373, 0.05513], rel=1e-3)
+    assert (t.positive_cells_of_15 == 15).all()
+
+
+def test_early_shape_check_exact():
+    import numpy as np, pandas as pd
+    from gfb.curve import CurveFit
+    from gfb.report import early_shape_check
+    fit = CurveFit("weibull", 120.0, 0.6, 0.0, 0.0, 1)
+    rel, ends = pd.Timestamp("2024-01-03"), pd.date_range("2024-01-07", periods=4, freq="7D")
+    F = lambda t: fit.cdf(np.array([float(t)]))[0]
+    t_end = [(e - rel).days + 1 for e in ends]; t_start = [0] + t_end[:-1]
+    top10 = pd.DataFrame({"week": ends.strftime("%Y-%m-%d"), "season_title": "X: Season 1",
+                          "weekly_hours_viewed": [1e9 * (F(b) - F(a)) for a, b in zip(t_start, t_end)],
+                          "cumulative_weeks_in_top_10": [1, 2, 3, 4]})
+    out = early_shape_check(top10, fit, {"X: Season 1": rel})
+    assert out.obs_share.item() == pytest.approx(out.fit_share.item())
