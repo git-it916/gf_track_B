@@ -86,3 +86,32 @@ def test_discount_factor_uses_primary_lifetime_definition():
     assert discount_factor(fit, 0.08, horizon_days=1461, tail_factor=1.1) == pytest.approx(expected, rel=1e-4)
     power_law = CurveFit("weibull", 1e58, 0.2, 0.0, 0.0, 1)          # degenerate real-data regime: F(∞) mass dominates
     assert 0.7 < discount_factor(power_law, 0.08, horizon_days=1461, tail_factor=1.1) < 1.0
+
+
+def _powerlaw_panel(kappa=0.2, boost=1.5, n=120, seed=3):
+    """Hours ∝ H·(b^κ − a^κ): the no-saturation regime observed on the real Korean panel."""
+    from gfb.params import PERIODS, PERIOD_ORDER
+    from gfb.titles import exposure
+    from gfb.curve import add_sequel_flags
+    rng = np.random.default_rng(seed)
+    rel = pd.to_datetime(rng.integers(pd.Timestamp("2016-01-01").value // 10**9, pd.Timestamp("2026-05-01").value // 10**9, n), unit="s").normalize()
+    labels = pd.DataFrame({"title_id": [f"t{i}" for i in range(n)], "franchise_id": [f"f{i}" for i in range(n)], "season_no": 1, "release_date": rel})
+    s2 = labels.iloc[::4].assign(title_id=lambda d: d.title_id + "_s2", season_no=2, release_date=lambda d: d.release_date + pd.Timedelta(days=400))
+    labels = pd.concat([labels, s2[s2.release_date <= "2026-06-30"]], ignore_index=True)
+    H = dict(zip(labels.title_id, np.exp(rng.normal(np.log(1e7), 1.0, len(labels)))))
+    rows = []
+    for tid, r in zip(labels.title_id, labels.release_date):
+        for p in PERIOD_ORDER:
+            if pd.Timestamp(PERIODS[p][1]) < r:
+                continue
+            a, b = exposure(r, p)
+            rows.append({"title_id": tid, "period": p, "release_date": r, "t_start": a, "t_end": b, "hours": H[tid] * (b ** kappa - a ** kappa)})
+    panel = add_sequel_flags(pd.DataFrame(rows), labels)
+    return panel.assign(hours=panel.hours * np.where(panel.sequel == 1, boost, 1.0))
+
+
+def test_fit_recovers_power_law_limit_and_sequel_effect():
+    fit = fit_curve(_powerlaw_panel(), "weibull", sequel_dummy=True)
+    assert not np.isfinite(fit.scale)                                  # boundary detected → explicit power-law limit
+    assert fit.shape == pytest.approx(0.2, rel=0.01)
+    assert fit.beta == pytest.approx(np.log(1.5), abs=0.01)

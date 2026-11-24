@@ -109,3 +109,12 @@ def test_decision_units_first_original_rule():
     assert du.set_index("title_id").unit_id.to_dict() == {"gc1": "gc", "gc2": "gc", "wh2": "wh"}
     du3 = decision_units(lab, replace(PRIMARY, unit="season", first_original_in_window=False))
     assert "dp2" in set(du3.title_id) and (du3.unit_id == du3.title_id).all()
+
+
+def test_netflix_tv_panel_right_censors_delisted_titles():
+    from gfb.titles import netflix_tv_panel
+    eng = _rows([("Gone Show: Season 1", "2023H1", "2023-01-05", "tv", 5e6), ("Gone Show: Season 1", "2023H2", "2023-01-05", "tv", 1e6),
+                 ("Stay Show: Season 1", "2023H1", "2023-01-05", "tv", 5e6), ("Stay Show: Season 1", "2026H1", "2023-01-05", "tv", 1e5)])
+    p = netflix_tv_panel(eng, None)
+    assert p[p.title_id.str.contains("gone")].period.tolist() == ["2023H1", "2023H2"]      # trailing zeros after delisting dropped
+    assert len(p[p.title_id.str.contains("stay")]) == 7                                      # interior zeros kept

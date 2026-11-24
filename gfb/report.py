@@ -32,6 +32,13 @@ def plot_boundary(result, bench, path: Path, r_band: tuple[float, float] | None 
     plt.close(fig)
 
 
+def variant_note(res) -> str:
+    """Flag rows whose number is not meaningful: infinite horizon under a power-law (no-saturation) fit."""
+    if res.cfg.horizon_days is None and not np.isfinite(res.fit.scale):
+        return "ill-defined: power-law fit has no finite lifetime (F(∞) mass diverges)"
+    return ""
+
+
 def robustness_table(inputs, variants: dict, primary) -> pd.DataFrame:
     """One row per variant; a failing variant is recorded as 'error: …' instead of stopping the table."""
     from gfb.params import PHI_PRIMARY
@@ -39,7 +46,8 @@ def robustness_table(inputs, variants: dict, primary) -> pd.DataFrame:
 
     def row(name: str, res) -> dict:
         return {"variant": name, "n_units": len(res.units), "r": res.r[PHI_PRIMARY], "d_star_mid": res.d_star.loc["mid", PHI_PRIMARY],
-                "count45": res.count45, "verdict": res.verdict, "same_verdict": res.verdict == primary.verdict}
+                "count45": res.count45, "verdict": res.verdict, "same_verdict": res.verdict == primary.verdict,
+                "note": variant_note(res)}
 
     rows = [row("primary", primary)]
     for name, cfg in variants.items():
@@ -47,7 +55,7 @@ def robustness_table(inputs, variants: dict, primary) -> pd.DataFrame:
             rows.append(row(name, analyze(inputs, cfg)))
         except Exception as ex:  # record and continue: one bad variant must not hide the others
             rows.append({"variant": name, "n_units": 0, "r": np.nan, "d_star_mid": np.nan, "count45": 0,
-                         "verdict": f"error: {type(ex).__name__}: {ex}"[:200], "same_verdict": False})
+                         "verdict": f"error: {type(ex).__name__}: {ex}"[:200], "same_verdict": False, "note": ""})
     t = pd.DataFrame(rows)
     return t.astype({"same_verdict": bool})
 
@@ -148,10 +156,12 @@ def d_range(field_csv: Path) -> tuple[float, float]:
 def switching_margin(choice_csv: Path) -> dict:
     """Per respondent: first margin choosing 'transfer'; respondents who switch back to 'keep' are non-monotone."""
     df = pd.read_csv(choice_csv).sort_values(["respondent_id", "margin"])
-    sw, bad = [], 0
+    sw, bad, never = [], 0, 0
     for _, g in df.groupby("respondent_id"):
         t = (g.choice == "transfer").to_numpy()
         if not t.any():
+            never += 1  # right-censored above the largest margin offered
+            sw.append(float("inf"))
             continue
         first = int(t.argmax())
         if not t[first:].all():
@@ -160,4 +170,5 @@ def switching_margin(choice_csv: Path) -> dict:
         sw.append(float(g.margin.iloc[first]))
     s = pd.Series(sw, dtype=float)
     return {"median": float(s.median()) if len(s) else float("nan"),
-            "share_le_10pct": float((s <= 0.10 + 1e-12).mean()) if len(s) else float("nan"), "n": int(len(s)), "non_monotone": bad}
+            "share_le_10pct": float((s <= 0.10 + 1e-12).mean()) if len(s) else float("nan"),
+            "n": int(np.isfinite(s).sum()), "non_monotone": bad, "n_never": never}

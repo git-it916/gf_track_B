@@ -225,4 +225,5 @@ def netflix_tv_panel(eng: pd.DataFrame, crosswalk: pd.DataFrame | None) -> pd.Da
     # ponytail: same-name titles collapsing onto one id within a period are summed (Netflix-wide shape only)
     agg = ided.groupby(["title_id", "period"], as_index=False).agg(hours=("hours", "sum"), release_date=("release_date", "first"),
                                                                    title=("title", "first"))
-    return build_panel(agg)
+    panel = build_panel(agg)
+    return _drop_trailing_zeros(panel, set(panel.title_id))  # delisted titles are right-censored, not zero viewing

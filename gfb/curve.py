@@ -8,11 +8,15 @@ from scipy.optimize import minimize
 
 from gfb.params import PERIODS, SEQUEL_LOOKBACK_DAYS
 
-FLOOR = 1e-12
+FLOOR = 1e-300  # only guards log(0) for exact-zero increments; stable formulas below keep real increments exact
 
 
 def weibull_cdf(t: np.ndarray, scale: float, shape: float) -> np.ndarray:
-    return 1.0 - np.exp(-(np.maximum(np.asarray(t, float), 0.0) / scale) ** shape)
+    """Weibull CDF; scale=inf is the power-law limit F ∝ t^shape (unnormalised — only ratios are used)."""
+    t = np.maximum(np.asarray(t, float), 0.0)
+    if not np.isfinite(scale):
+        return t ** shape
+    return -np.expm1(-(t / scale) ** shape)
 
 
 def loglogistic_cdf(t: np.ndarray, scale: float, shape: float) -> np.ndarray:
@@ -22,6 +26,18 @@ def loglogistic_cdf(t: np.ndarray, scale: float, shape: float) -> np.ndarray:
 
 
 CDFS: dict[str, Callable[[np.ndarray, float, float], np.ndarray]] = {"weibull": weibull_cdf, "loglogistic": loglogistic_cdf}
+
+
+def log_increment(family: str, a: np.ndarray, b: np.ndarray, scale: float, shape: float) -> np.ndarray:
+    """log[F(b) − F(a)] without cancellation (Weibull: exp(−A)·(−expm1(−(B−A))); power law: b^κ − a^κ)."""
+    a, b = np.asarray(a, float), np.asarray(b, float)
+    if family == "weibull":
+        if not np.isfinite(scale):
+            return np.log(np.maximum(b ** shape - a ** shape, FLOOR))
+        A, B = (a / scale) ** shape, (b / scale) ** shape
+        return -A + np.log(np.maximum(-np.expm1(-(B - A)), FLOOR))
+    F = CDFS[family]
+    return np.log(np.maximum(F(b, scale, shape) - F(a, scale, shape), FLOOR))
 
 
 @dataclass(frozen=True)
@@ -53,37 +69,59 @@ def add_sequel_flags(panel: pd.DataFrame, labels: pd.DataFrame) -> pd.DataFrame:
     return panel.assign(sequel=[flag(t, p) for t, p in zip(panel.title_id, panel.period)])
 
 
-def _g(panel: pd.DataFrame, family: str, scale: float, shape: float, beta: float) -> np.ndarray:
-    F = CDFS[family]
+def _log_g(panel: pd.DataFrame, family: str, scale: float, shape: float, beta: float) -> np.ndarray:
     seq = panel["sequel"].to_numpy() if "sequel" in panel else np.zeros(len(panel))
-    return np.maximum(F(panel.t_end.to_numpy(), scale, shape) - F(panel.t_start.to_numpy(), scale, shape), FLOOR) * np.exp(beta * seq)
+    return log_increment(family, panel.t_start.to_numpy(), panel.t_end.to_numpy(), scale, shape) + beta * seq
+
+
+def _log_G(ids: np.ndarray, log_g: np.ndarray) -> pd.Series:
+    df = pd.DataFrame({"id": ids, "lg": log_g})
+    mx = df.groupby("id").lg.transform("max")
+    return (df.assign(e=np.exp(df.lg - mx)).groupby("id").e.sum().pipe(np.log) + df.groupby("id").lg.max())
 
 
 def loglik(panel: pd.DataFrame, family: str, scale: float, shape: float, beta: float) -> float:
+    """Poisson profile log-likelihood with H_i profiled out, computed in log space (y in millions)."""
     y = panel.hours.to_numpy() / 1e6
-    g = _g(panel, family, scale, shape, beta)
-    df = pd.DataFrame({"id": panel.title_id.to_numpy(), "y": y, "g": g}).groupby("id")[["y", "g"]].sum()
-    df = df[df.y > 0]
-    return float((y * np.log(g)).sum() + (df.y * np.log(df.y / df.g)).sum() - df.y.sum())
+    lg = _log_g(panel, family, scale, shape, beta)
+    Y = pd.Series(y).groupby(panel.title_id.to_numpy()).sum()
+    lG = _log_G(panel.title_id.to_numpy(), lg).reindex(Y.index)
+    ok = Y > 0
+    return float((y * lg).sum() + (Y[ok] * (np.log(Y[ok]) - lG[ok])).sum() - Y[ok].sum())
+
+
+def _fit(panel: pd.DataFrame, family: str, sequel_dummy: bool, power_law: bool):
+    def neg(th: np.ndarray) -> float:
+        th = np.clip(th, -300.0, 300.0)  # beyond this the finite fit is the power-law limit handled explicitly
+        scale = np.inf if power_law else np.exp(th[0])
+        k, b = (th[0], th[1]) if power_law else (th[1], th[2])
+        return -loglik(panel, family, scale, np.exp(k), b if sequel_dummy else 0.0)
+
+    x0 = [np.log(0.5), 0.0] if power_law else [np.log(150.0), np.log(0.7), 0.0]
+    res = minimize(neg, x0, method="Nelder-Mead", options={"xatol": 1e-8, "fatol": 1e-10, "maxiter": 20000})
+    if not res.success:
+        raise RuntimeError(f"curve fit did not converge: {res.message}")
+    res.x = np.clip(res.x, -300.0, 300.0)
+    if power_law:
+        return np.inf, float(np.exp(res.x[0])), float(res.x[1]) if sequel_dummy else 0.0, float(-res.fun)
+    return float(np.exp(res.x[0])), float(np.exp(res.x[1])), float(res.x[2]) if sequel_dummy else 0.0, float(-res.fun)
 
 
 def fit_curve(panel: pd.DataFrame, family: str = "weibull", sequel_dummy: bool = True) -> CurveFit:
-    def neg(th: np.ndarray) -> float:
-        return -loglik(panel, family, np.exp(th[0]), np.exp(th[1]), th[2] if sequel_dummy else 0.0)
-
-    res = minimize(neg, [np.log(150.0), np.log(0.7), 0.0], method="Nelder-Mead",
-                   options={"xatol": 1e-8, "fatol": 1e-10, "maxiter": 20000})
-    if not res.success:
-        raise RuntimeError(f"curve fit did not converge: {res.message}")
-    beta = float(res.x[2]) if sequel_dummy else 0.0
-    return CurveFit(family, float(np.exp(res.x[0])), float(np.exp(res.x[1])), beta, float(-res.fun),
-                    int(panel.title_id.nunique()))
+    """MLE of the decay curve. For Weibull the power-law limit (scale → ∞) is fitted explicitly and kept when it is at
+    least as likely or the finite fit runs to the boundary (scale > 100 × max observed t)."""
+    s, k, b, ll = _fit(panel, family, sequel_dummy, power_law=False)
+    if family == "weibull":
+        ps, pk, pb, pll = _fit(panel, family, sequel_dummy, power_law=True)
+        if pll >= ll - 1e-6 or s > 100 * panel.t_end.max():
+            s, k, b, ll = ps, pk, pb, pll
+    return CurveFit(family, s, k, b, ll, int(panel.title_id.nunique()))
 
 
 def profile_H(panel: pd.DataFrame, fit: CurveFit) -> pd.Series:
-    g = _g(panel, fit.family, fit.scale, fit.shape, fit.beta)
-    df = pd.DataFrame({"id": panel.title_id.to_numpy(), "y": panel.hours.to_numpy(), "g": g}).groupby("id")[["y", "g"]].sum()
-    return df.y / df.g
+    lg = _log_g(panel, fit.family, fit.scale, fit.shape, fit.beta)
+    Y = panel.groupby("title_id").hours.sum()
+    return Y / np.exp(_log_G(panel.title_id.to_numpy(), lg).reindex(Y.index))
 
 
 def ultimate_hours(panel: pd.DataFrame, fit: CurveFit, horizon_days: int | None, tail_factor: float) -> pd.Series:
@@ -102,8 +140,9 @@ def ultimate_hours(panel: pd.DataFrame, fit: CurveFit, horizon_days: int | None,
 def first_n_days_hours(panel: pd.DataFrame, fit: CurveFit, n_days: int = 365) -> pd.Series:
     """Hours in the first n days: each period's observed hours × the curve's share of that period inside [0, n]."""
     a, b = panel.t_start.to_numpy(), panel.t_end.to_numpy()
-    den = np.maximum(fit.cdf(b) - fit.cdf(a), FLOOR)
-    share = np.clip((fit.cdf(np.minimum(b, n_days)) - fit.cdf(a)) / den, 0.0, 1.0) * (a < n_days)
+    num = np.exp(log_increment(fit.family, a, np.minimum(b, n_days), fit.scale, fit.shape)) * (a < n_days)
+    den = np.exp(log_increment(fit.family, a, b, fit.scale, fit.shape))
+    share = np.clip(np.where(a < n_days, num / den, 0.0), 0.0, 1.0)
     out = pd.Series(panel.hours.to_numpy() * share).groupby(panel.title_id.to_numpy()).sum()
     T = panel.groupby("title_id").t_end.max()
     return out.where(T.reindex(out.index) >= n_days)

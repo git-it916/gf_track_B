@@ -68,4 +68,21 @@ def test_switching_margin(tmp_path):
     p.write_text("respondent_id,margin,choice\n1,0.05,keep\n1,0.10,transfer\n1,0.20,transfer\n"
                  "2,0.05,keep\n2,0.20,transfer\n3,0.05,transfer\n3,0.10,keep\n", encoding="utf-8")
     s = switching_margin(p)
-    assert s == {"median": pytest.approx(0.15), "share_le_10pct": 0.5, "n": 2, "non_monotone": 1}
+    assert s == {"median": pytest.approx(0.15), "share_le_10pct": 0.5, "n": 2, "non_monotone": 1, "n_never": 0}
+
+
+def test_variant_note_flags_infinite_horizon_under_power_law():
+    from types import SimpleNamespace
+    import numpy as np
+    from gfb.report import variant_note
+    pl = SimpleNamespace(cfg=SimpleNamespace(horizon_days=None), fit=SimpleNamespace(scale=np.inf))
+    ok = SimpleNamespace(cfg=SimpleNamespace(horizon_days=1461), fit=SimpleNamespace(scale=np.inf))
+    assert variant_note(pl).startswith("ill-defined") and variant_note(ok) == ""
+
+
+def test_switching_margin_counts_never_switchers_as_censored(tmp_path):
+    p = tmp_path / "c.csv"
+    p.write_text("respondent_id,margin,choice\n1,0.05,keep\n1,0.10,transfer\n2,0.05,keep\n2,0.20,transfer\n"
+                 "4,0.05,keep\n4,0.30,keep\n", encoding="utf-8")
+    s = switching_margin(p)
+    assert s["n_never"] == 1 and s["median"] == pytest.approx(0.20) and s["share_le_10pct"] == pytest.approx(1 / 3)
