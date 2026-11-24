@@ -19,6 +19,43 @@ def korean_ided(eng: pd.DataFrame) -> pd.DataFrame:
     return titles.assign_title_ids(titles.korean_rows(eng, inc), cw)
 
 
+def korean_panel(eng: pd.DataFrame, labels: pd.DataFrame) -> pd.DataFrame:
+    from gfb.curve import add_sequel_flags
+    ided = korean_ided(eng)
+    return add_sequel_flags(titles.build_panel(ided[ided.release_date >= "2016-01-01"]), labels)
+
+
+def load_labels() -> pd.DataFrame:
+    return titles.load_labels(MANUAL / "title_labels.csv")
+
+
+def cmd_backtest() -> None:
+    import json
+    from gfb import curve
+    from gfb.params import BACKTEST_COHORTS, PERIOD_ORDER, PERIODS, PRIMARY
+    labels = load_labels()
+    panel = korean_panel(ingest.load_all(RAW), labels)
+    cp, _ = titles.curve_panel(panel, labels, PRIMARY)
+    du = titles.decision_units(labels, PRIMARY).merge(labels[["title_id", "release_date", "franchise_id", "season_no"]])
+    cohorts = {}
+    for c in BACKTEST_COHORTS:
+        p0, p1 = map(pd.Timestamp, PERIODS[c])
+        asof_end = pd.Timestamp(PERIODS[PERIOD_ORDER[PERIOD_ORDER.index(c) + 1]][1])
+        ids = []
+        for r in du[(du.release_date >= p0) & (du.release_date <= p1)].itertuples():
+            later = labels[(labels.franchise_id == r.franchise_id) & (labels.season_no > r.season_no)]
+            if not (later.release_date > asof_end).any():
+                ids.append(r.title_id)
+        cohorts[c] = ids
+    bt = curve.backtest(cp, cohorts, PRIMARY.curve_family, PRIMARY.sequel_dummy)
+    s = curve.backtest_summary(bt)
+    s["primary_method"] = "lifetime" if s["pass"] else "first365"
+    OUT.mkdir(exist_ok=True)
+    bt.to_csv(OUT / "backtest.csv", index=False, encoding="utf-8-sig")
+    (OUT / "backtest_decision.json").write_text(json.dumps(s, indent=2))
+    print(bt.to_string()); print(s)
+
+
 def cmd_totals() -> None:
     eng = ingest.load_all(RAW)
     print(eng.groupby(["period", "is_other"]).hours.agg(["size", "sum"]))
@@ -62,7 +99,7 @@ def cmd_dart(start: str = "2020-01-01", end: str | None = None) -> None:
     print(f"Netflix supply-contract filings: {len(df)}")
 
 
-COMMANDS = {"totals": cmd_totals, "universe": cmd_universe, "dart": cmd_dart}
+COMMANDS = {"totals": cmd_totals, "universe": cmd_universe, "dart": cmd_dart, "backtest": cmd_backtest}
 
 
 def main(argv: list[str]) -> None:
