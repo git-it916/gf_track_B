@@ -97,3 +97,57 @@ def ultimate_hours(panel: pd.DataFrame, fit: CurveFit, horizon_days: int | None,
     if past:
         raise ValueError(f"titles past horizon {horizon_days}d: {past[:10]}")
     return tail_factor * (obs + H * (fit.cdf(np.array([float(horizon_days)]))[0] - fit.cdf(T.to_numpy())))
+
+
+def first_n_days_hours(panel: pd.DataFrame, fit: CurveFit, n_days: int = 365) -> pd.Series:
+    """Hours in the first n days: each period's observed hours × the curve's share of that period inside [0, n]."""
+    a, b = panel.t_start.to_numpy(), panel.t_end.to_numpy()
+    den = np.maximum(fit.cdf(b) - fit.cdf(a), FLOOR)
+    share = np.clip((fit.cdf(np.minimum(b, n_days)) - fit.cdf(a)) / den, 0.0, 1.0) * (a < n_days)
+    out = pd.Series(panel.hours.to_numpy() * share).groupby(panel.title_id.to_numpy()).sum()
+    T = panel.groupby("title_id").t_end.max()
+    return out.where(T.reindex(out.index) >= n_days)
+
+
+def lifetime_share(fit: CurveFit, n_days: int, horizon_days: int, tail_factor: float) -> float:
+    F = fit.cdf(np.array([float(n_days), float(horizon_days)]))
+    return float(F[0] / (F[1] * tail_factor))
+
+
+def discount_factor(fit: CurveFit, rate: float) -> float:
+    """E_F[(1+rate)^(-t/365)] over the fitted lifetime curve (mass beyond 100 years discounted at the end)."""
+    if rate == 0:
+        return 1.0
+    t = np.linspace(0.0, 36500.0, 36501)
+    F = fit.cdf(t)
+    mid = (t[1:] + t[:-1]) / 2
+    pv = ((1 + rate) ** (-mid / 365) * np.diff(F)).sum() + (1 - F[-1]) * (1 + rate) ** (-100)
+    return float(pv)
+
+
+def backtest(panel: pd.DataFrame, cohorts: dict[str, list[str]], family: str, sequel_dummy: bool,
+             target_period: str = "2026H1") -> pd.DataFrame:
+    """Per cohort c: fit on reports through the period after c, project cumulative hours to target_period."""
+    from gfb.params import PERIOD_ORDER
+    order = {p: i for i, p in enumerate(PERIOD_ORDER)}
+    rows = []
+    for c, ids in cohorts.items():
+        asof = PERIOD_ORDER[order[c] + 1]
+        sub = panel[panel.period.map(order) <= order[asof]]
+        fit = fit_curve(sub, family, sequel_dummy)
+        tgt = panel[(panel.period.map(order) <= order[target_period]) & panel.title_id.isin(ids)]
+        s = sub[sub.title_id.isin(ids)]
+        H = profile_H(s, fit)
+        Ta, Tt = s.groupby("title_id").t_end.max(), tgt.groupby("title_id").t_end.max()
+        obs = s.groupby("title_id").hours.sum()
+        pred = obs + H * (fit.cdf(Tt.reindex(obs.index).to_numpy()) - fit.cdf(Ta.reindex(obs.index).to_numpy()))
+        act = tgt.groupby("title_id").hours.sum().reindex(obs.index)
+        rows += [(c, t, pred[t], act[t]) for t in obs.index]
+    bt = pd.DataFrame(rows, columns=["cohort", "title_id", "pred", "actual"])
+    return bt.assign(err=bt.pred / bt.actual - 1)
+
+
+def backtest_summary(bt: pd.DataFrame) -> dict:
+    from gfb.params import BACKTEST_TOL
+    agg = float(bt.pred.sum() / bt.actual.sum() - 1)
+    return {"agg_err": agg, "median_ape": float(bt.err.abs().median()), "n": int(len(bt)), "pass": abs(agg) <= BACKTEST_TOL}

@@ -179,3 +179,50 @@ def load_labels(path: Path) -> pd.DataFrame:
     if "season_no" in out:
         out = out.assign(season_no=pd.to_numeric(out.season_no).astype("Int64"))
     return out
+
+
+def decision_units(labels: pd.DataFrame, cfg) -> pd.DataFrame:
+    """Seasons in the window under contract ①; franchise unit starts at its first ① season (any year)."""
+    lab = labels.assign(franchise_id=labels.franchise_id.fillna(labels.title_id))
+    orig = lab[lab.contract_type == "1"]
+    first = orig.groupby("franchise_id").release_date.min()
+    lo, hi = map(pd.Timestamp, cfg.release_window)
+    s = orig[(orig.stratum == cfg.stratum) & (orig.release_date >= lo) & (orig.release_date <= hi)]
+    if cfg.first_original_in_window:
+        s = s[s.franchise_id.map(first) >= lo]
+    unit = s.franchise_id if cfg.unit == "franchise" else s.title_id
+    return pd.DataFrame({"title_id": s.title_id.to_numpy(), "unit_id": unit.to_numpy()})
+
+
+def _drop_trailing_zeros(panel: pd.DataFrame, ids: set[str]) -> pd.DataFrame:
+    keep = []
+    for tid, g in panel.groupby("title_id", sort=False):
+        if tid in ids and (g.hours > 0).any():
+            last = g.index[(g.hours > 0).to_numpy()][-1]
+            g = g.loc[:last]
+        keep.append(g)
+    return pd.concat(keep) if keep else panel
+
+
+def curve_panel(panel: pd.DataFrame, labels: pd.DataFrame, cfg) -> tuple[pd.DataFrame, bool]:
+    from dataclasses import replace
+    types = {"1"} if cfg.curve_sample == "original" else {"1", "2", "3"}
+    ok = labels[(labels.stratum == cfg.stratum) & (labels.release_date >= CURVE_MIN_RELEASE)
+                & (labels.release_pattern != "split") & labels.contract_type.isin(types)]
+    cp = panel[panel.title_id.isin(ok.title_id)]
+    if cfg.curve_sample != "original":
+        cp = _drop_trailing_zeros(cp, set(ok.title_id[ok.contract_type != "1"]))
+    n_ok = int((cp[cp.hours > 0].groupby("title_id").size() >= 2).sum())
+    if n_ok < STRATUM_MIN_TITLES and cfg.stratum != "scripted_series":
+        return curve_panel(panel, labels, replace(cfg, stratum="scripted_series"))[0], True
+    return cp, False
+
+
+def netflix_tv_panel(eng: pd.DataFrame, crosswalk: pd.DataFrame | None) -> pd.DataFrame:
+    rows = eng[~eng.is_other & (eng.release_date >= CURVE_MIN_RELEASE)]
+    ided = assign_title_ids(rows, crosswalk)
+    ided = ided[ided.kind_resolved == "tv"]
+    # ponytail: same-name titles collapsing onto one id within a period are summed (Netflix-wide shape only)
+    agg = ided.groupby(["title_id", "period"], as_index=False).agg(hours=("hours", "sum"), release_date=("release_date", "first"),
+                                                                   title=("title", "first"))
+    return build_panel(agg)

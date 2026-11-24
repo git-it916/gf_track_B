@@ -92,3 +92,20 @@ def test_load_labels_rejects_bad_enum(tmp_path):
                  "a,scripted_series,①,C,http://x,f,1,binge,2023-01-01\n", encoding="utf-8")
     with pytest.raises(ValueError, match=r"row 2.*contract_type"):
         load_labels(p)
+
+
+def test_decision_units_first_original_rule():
+    from dataclasses import replace
+    from gfb.params import PRIMARY
+    from gfb.titles import decision_units
+    lab = pd.DataFrame({
+        "title_id": ["dp1", "dp2", "wh1", "wh2", "gc1", "gc2", "bh2"],
+        "franchise_id": ["dp", "dp", "wh", "wh", "gc", "gc", "bh"], "season_no": [1, 2, 1, 2, 1, 2, 2],
+        "contract_type": ["1", "1", "3", "1", "1", "1", "1"], "stratum": "scripted_series",
+        "release_date": pd.to_datetime(["2021-08-27", "2023-07-28", "2025-03-25", "2025-04-25",
+                                        "2023-12-22", "2024-09-27", "2026-04-03"])})
+    du = decision_units(lab, PRIMARY)
+    # D.P. S2: first original season is 2021 → out; Weak Hero Class 1 is licensed → Class 2 stands alone; Bloodhounds S2 is past the window
+    assert du.set_index("title_id").unit_id.to_dict() == {"gc1": "gc", "gc2": "gc", "wh2": "wh"}
+    du3 = decision_units(lab, replace(PRIMARY, unit="season", first_original_in_window=False))
+    assert "dp2" in set(du3.title_id) and (du3.unit_id == du3.title_id).all()

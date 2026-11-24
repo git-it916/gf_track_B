@@ -48,3 +48,31 @@ def test_delta_f_floor_keeps_loglik_finite():
     panel = pd.DataFrame({"title_id": ["a", "a"], "period": ["2023H1", "2023H2"], "release_date": pd.Timestamp("2023-06-30"),
                           "t_start": [0.0, 1.0], "t_end": [1.0, 185.0], "hours": [1e5, 2e5], "sequel": [0, 0]})
     assert np.isfinite(loglik(panel, "weibull", 1e6, 5.0, 0.0))     # F(1), F(185) ≈ 0 → ΔF floored at 1e-12
+
+
+from gfb.curve import first_n_days_hours, lifetime_share, discount_factor, backtest, backtest_summary
+
+
+def test_backtest_exact_on_simulation():
+    panel, _, labels = simulate_panel()
+    rel = labels.set_index("title_id").release_date
+    cohorts = {c: rel[(rel >= f"{c[:4]}-{'01' if c[-1] == '1' else '07'}-01") &
+                      (rel <= f"{c[:4]}-{'06-30' if c[-1] == '1' else '12-31'}")].index.tolist() for c in ("2023H1", "2023H2")}
+    s = backtest_summary(backtest(panel, cohorts, "weibull", True))
+    assert abs(s["agg_err"]) < 0.01 and s["pass"]
+
+
+def test_first_n_days_hours_on_simulation():
+    panel, H, _ = simulate_panel()
+    fit = fit_curve(panel, "weibull", False)
+    f365 = first_n_days_hours(panel, fit, 365)
+    rel = panel.groupby("title_id").release_date.first()
+    ok = rel[(rel >= "2023-01-01") & (rel <= "2025-06-30")].index.difference(panel.loc[panel.sequel == 1, "title_id"])
+    assert f365[ok].sum() / (H[ok] * weibull_cdf(np.array([365.0]), 120, 0.6)[0]).sum() == pytest.approx(1.0, rel=0.01)
+    assert f365[rel[rel > "2025-07-01"].index].isna().all()
+
+
+def test_lifetime_share_and_discount():
+    fit = CurveFit("weibull", 120.0, 0.6, 0.0, 0.0, 1)
+    assert lifetime_share(fit, 365, 1461, 1.1) == pytest.approx(weibull_cdf(np.array([365.0]), 120, .6)[0] / (weibull_cdf(np.array([1461.0]), 120, .6)[0] * 1.1))
+    assert discount_factor(fit, 0.0) == 1.0 and 0.8 < discount_factor(fit, 0.08) < 1.0
