@@ -373,7 +373,23 @@ def cmd_cases() -> None:
     print(t.to_string()); print(shape.to_string())
 
 
-COMMANDS = {"totals": cmd_totals, "universe": cmd_universe, "dart": cmd_dart, "backtest": cmd_backtest, "analyze": cmd_analyze, "robustness": cmd_robustness, "layer2": cmd_layer2, "strata": cmd_strata, "cases": cmd_cases}
+def cmd_field() -> None:
+    from gfb import report
+    cfg = primary_config()
+    res = analyze(load_inputs(), cfg)
+    out = {}
+    if (MANUAL / "field_d.csv").exists():
+        lo, hi = report.d_range(MANUAL / "field_d.csv")
+        out["d_range"] = [lo, hi]
+        out["field_update"] = report.field_update(res, lo, hi)
+    if (MANUAL / "choice.csv").exists():
+        out["switching_margin"] = report.switching_margin(MANUAL / "choice.csv")
+    OUT.mkdir(exist_ok=True)
+    (OUT / "field_update.json").write_text(json.dumps(out, indent=2))
+    print(out)
+
+
+COMMANDS = {"totals": cmd_totals, "universe": cmd_universe, "dart": cmd_dart, "backtest": cmd_backtest, "analyze": cmd_analyze, "robustness": cmd_robustness, "layer2": cmd_layer2, "strata": cmd_strata, "cases": cmd_cases, "field": cmd_field}
 
 
 def main(argv: list[str]) -> None:

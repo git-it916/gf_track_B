@@ -124,3 +124,40 @@ def early_shape_check(top10: pd.DataFrame, fit, releases: dict) -> pd.DataFrame:
         rows.append({"season_title": title, "d1": d1, "obs_share": g.weekly_hours_viewed.iloc[0] / g.weekly_hours_viewed.sum(),
                      "fit_share": F[0] / F[1]})
     return pd.DataFrame(rows, columns=["season_title", "d1", "obs_share", "fit_share"])
+
+
+def field_update(result, d_lo: float, d_hi: float) -> dict:
+    """Field-conditioned view (verdict unchanged): positive cells among grid d inside [d_lo, d_hi]; d* vs the range."""
+    from gfb.params import PHI_PRIMARY
+    g = result.grid[(result.grid.d >= d_lo - 1e-12) & (result.grid.d <= d_hi + 1e-12)]
+    pos = {}
+    for h, ds in result.d_star[PHI_PRIMARY].items():
+        pos[h] = "below" if ds < d_lo else "above" if ds > d_hi else "inside"
+    return {"cells_in_range": int(len(g)), "positive_in_range": int(g.positive.sum()),
+            "share_positive": float(g.positive.mean()) if len(g) else float("nan"), "d_star_position": pos}
+
+
+def d_range(field_csv: Path) -> tuple[float, float]:
+    df = pd.read_csv(field_csv)
+    lo, hi = float(df.d_min.median()), float(df.d_max.median())
+    if not (0 <= lo <= hi <= 1):
+        raise ValueError(f"d range out of [0,1] or inverted: {lo}, {hi}")
+    return lo, hi
+
+
+def switching_margin(choice_csv: Path) -> dict:
+    """Per respondent: first margin choosing 'transfer'; respondents who switch back to 'keep' are non-monotone."""
+    df = pd.read_csv(choice_csv).sort_values(["respondent_id", "margin"])
+    sw, bad = [], 0
+    for _, g in df.groupby("respondent_id"):
+        t = (g.choice == "transfer").to_numpy()
+        if not t.any():
+            continue
+        first = int(t.argmax())
+        if not t[first:].all():
+            bad += 1
+            continue
+        sw.append(float(g.margin.iloc[first]))
+    s = pd.Series(sw, dtype=float)
+    return {"median": float(s.median()) if len(s) else float("nan"),
+            "share_le_10pct": float((s <= 0.10 + 1e-12).mean()) if len(s) else float("nan"), "n": int(len(s)), "non_monotone": bad}

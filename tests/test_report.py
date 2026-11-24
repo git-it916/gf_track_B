@@ -51,3 +51,21 @@ def test_early_shape_check_exact():
                           "cumulative_weeks_in_top_10": [1, 2, 3, 4]})
     out = early_shape_check(top10, fit, {"X: Season 1": rel})
     assert out.obs_share.item() == pytest.approx(out.fit_share.item())
+
+
+from gfb.report import field_update, switching_margin
+
+
+def test_field_update_counts(sim_inputs):
+    res = analyze(sim_inputs, PRIMARY)
+    out = field_update(res, 0.4, 0.6)
+    assert out["cells_in_range"] == 2 * 3 * 3                       # d ∈ {0.4, 0.6} × 3 h × 3 φ
+    assert set(out["d_star_position"].values()) <= {"below", "inside", "above"}
+
+
+def test_switching_margin(tmp_path):
+    p = tmp_path / "c.csv"
+    p.write_text("respondent_id,margin,choice\n1,0.05,keep\n1,0.10,transfer\n1,0.20,transfer\n"
+                 "2,0.05,keep\n2,0.20,transfer\n3,0.05,transfer\n3,0.10,keep\n", encoding="utf-8")
+    s = switching_margin(p)
+    assert s == {"median": pytest.approx(0.15), "share_le_10pct": 0.5, "n": 2, "non_monotone": 1}
