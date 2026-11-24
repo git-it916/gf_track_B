@@ -1,11 +1,11 @@
 cost_id,title_ids,amount,currency,basis,amount_low,amount_high,grade,source_url,source_date,quote,entered_by
 c01,20230512_blackknight,25000000000,KRW,payment,,,C,https://www.kukinews.com/article/view/kuk202305170052,2023-05-17,"제작비만 250억원을 쏟은 기대작",claude
-c02,20230922_songofthebandits,36000000000,KRW,payment,,,C,https://m.koreaherald.com/article/3304048,2024-01-15,"Netflix invested some 36 billion won ($27 million) in producing Song of the Bandits",claude
+c02,20230922_songofthebandits,36000000000,KRW,payment,30000000000,36000000000,C,https://m.koreaherald.com/article/3304048,2024-01-15,"Netflix invested some 36 billion won ($27 million) in producing Song of the Bandits",claude
 c03,20231222_gyeongseongcreat;20240927_gyeongseongcreat,70000000000,KRW,payment,,,B,https://www.tenasia.co.kr/article/2024011047754,2024-01-10,"(정동윤 감독) 700억은 아닌데, 시즌2까지 합치면 그렇게 된다",claude
 c04,20240209_akillerparadox,17769380521,KRW,payment,,,A,https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20250819900067,2025-08-19,"계약금액 17,769,380,521원 (최초 17,545,439,000원, 제작비 증가로 변경)",claude
 c05,20240426_goodbyeearth,30000000000,KRW,payment,,,C,https://www.vogue.co.kr/?p=471595,2024-04-05,"12부작 분량에 제작비 300억 원 규모",claude
 c06,20240517_the8show,24000000000,KRW,budget,,,C,https://dealsite.co.kr/articles/114606,2023-12-12,"롯데컬처웍스 주축 투자 240억 든 드라마, 크랭크인 1년 반 만에 넷플릭스 오리지널 편성",claude
 c07,20250725_trigger,30000000000,KRW,payment,,,C,https://tvreport.co.kr/social/article/919857/,2025-07-27,"넷플릭스가 약 300억 원이라는 파격적인 제작비를 투입한",claude
-c08,20250307_whenlifegivesyou,60000000000,KRW,payment,,,C,https://www.koreajoongangdaily.com/entertainment/for-k-dramas-netflix-is-a-rose-with-a-thorn-delivering-massive-audiences-rising-production-costs/12178319,2025-05-16,"When Life Gives You Tangerines cost around 60 billion won",claude
+c08,20250307_whenlifegivesyou,60000000000,KRW,payment,50000000000,60000000000,C,https://www.koreajoongangdaily.com/entertainment/for-k-dramas-netflix-is-a-rose-with-a-thorn-delivering-massive-audiences-rising-production-costs/12178319,2025-05-16,"When Life Gives You Tangerines cost around 60 billion won",claude
 c09,20231020_doona,25000000000,KRW,payment,20000000000,30000000000,C,https://m.koreaherald.com/article/3304048,2024-01-15,"rumored to have been made for between 20 billion won and 30 billion won",claude
 c10,20241226_squidgame;20250627_squidgame,100000000000,KRW,payment,,,C,https://www.koreajoongangdaily.com/entertainment/for-k-dramas-netflix-is-a-rose-with-a-thorn-delivering-massive-audiences-rising-production-costs/12178319,2025-05-16,"production cost of the second and third seasons ... around 100 billion won",claude
