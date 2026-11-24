@@ -46,7 +46,23 @@ def cmd_universe() -> None:
     print(f"Korean ids 2023-01..2026-06: {len(win)} | all (>=2016): {len(uni)} | template rows: {len(keep)}")
 
 
-COMMANDS = {"totals": cmd_totals, "universe": cmd_universe}
+def _env(name: str) -> str:
+    for line in (ROOT / ".env").read_text(encoding="utf-8").splitlines():
+        if line.startswith(name + "="):
+            return line.split("=", 1)[1].strip().strip("\"'")
+    raise SystemExit(f"{name} missing in .env")
+
+
+def cmd_dart(start: str = "2020-01-01", end: str | None = None) -> None:
+    from gfb import dart
+    end = end or f"{pd.Timestamp.today():%Y-%m-%d}"
+    df = dart.sweep(_env("DART_API_KEY"), start, end, RAW / "dart" / "supply_docs")
+    INTERIM.mkdir(parents=True, exist_ok=True)
+    df.to_csv(INTERIM / "dart_filings.csv", index=False, encoding="utf-8-sig")
+    print(f"Netflix supply-contract filings: {len(df)}")
+
+
+COMMANDS = {"totals": cmd_totals, "universe": cmd_universe, "dart": cmd_dart}
 
 
 def main(argv: list[str]) -> None:
