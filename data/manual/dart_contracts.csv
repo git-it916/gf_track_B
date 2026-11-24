@@ -1,0 +1,5 @@
+rcept_no,title_id,contract_kind,amount_krw,lower_bound_krw,reserve_until,note
+20250819900067,20240209_akillerparadox,original_production,17769380521,5093393506.5,,"쇼박스 KOSDAQ; 정정 공시로 금액 공개"
+20230404900154,20250307_whenlifegivesyou,original_production,,2532081353.7,2028-04-02,"팬엔터테인먼트 KOSDAQ; 하한 = 10% × 최근 매출액"
+20240417800511,20251226_cashero,original_production,,,2028-12-31,"콘텐트리중앙(유가) 자회사 공시: 기준 비율 미확인 → 하한 미계산"
+20230627900100,20231220_likeflowersinsan,license,,7168027746.7,2038-12-19,"에이스토리 KOSDAQ; 해외 방영권 라이센스"
