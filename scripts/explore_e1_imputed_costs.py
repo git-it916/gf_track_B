@@ -6,13 +6,31 @@ Run: python -X utf8 scripts/explore_e1_imputed_costs.py
 """
 import json
 
-import numpy as np
 import pandas as pd
 
 from gfb import titles
-from gfb.params import PHI_GRID, PHI_PRIMARY, PRIMARY
+from gfb.params import D_GRID, PHI_GRID, PHI_PRIMARY, PRIMARY, REJECT_MAX, SUPPORT_MIN
 from gfb.run import OUT, _eta_ref, _hours, _payments, analyze, load_inputs
 from gfb.valuation import breakeven_d, grid_45, verdict
+
+
+def r_needed(m: dict[str, float], cells: int, discount: float = 1.0) -> float:
+    """r a (φ-invariant) sample must exceed to get at least `cells` positive cells of 45."""
+    t = sorted(1 / (d * m[h] * discount) for h in m for d in D_GRID)
+    return t[-(-cells // len(PHI_GRID)) - 1]
+
+
+def tipping(unit: pd.DataFrame, eta: float, m: dict[str, float], median_rate: float) -> dict:
+    """Total payment X of the cost-missing units at which the 36-unit r crosses each threshold (reviewer framing)."""
+    known, miss = unit[unit.pay.notna()], unit[unit.pay.isna()]
+    x_med = float((miss.runtime * median_rate).sum())
+    targets = {"cell_mid_d0.6": 1 / (0.6 * m["mid"]), "leave_reject": r_needed(m, REJECT_MAX + 1),
+               "support": r_needed(m, SUPPORT_MIN)}
+    out = {"n_missing": int(len(miss)), "missing_runtime_h": float(miss.runtime.sum()), "x_at_median_usd": x_med}
+    for k, r in targets.items():
+        x = float(unit.hours.sum() / (r * eta) - known.pay.sum())
+        out[k] = {"r": r, "x_usd": x, "vs_median": x / x_med - 1, "usd_per_runtime_hour": x / float(miss.runtime.sum())}
+    return out
 
 
 def main() -> None:
@@ -38,6 +56,10 @@ def main() -> None:
         out["scenarios"][q] = {"r_all36": r, "r_imputed_only": r_imp, "count45": int(g.positive.sum()),
                                "verdict_if_this_were_primary": verdict(int(g.positive.sum()), len(unit)),
                                "d_star": {h: breakeven_d(r, m[h]) for h in m}}
+    for cells in (REJECT_MAX + 1, SUPPORT_MIN):  # self-check: the threshold is exactly where the 45-cell count steps up
+        r0, count = r_needed(m, cells), lambda r: int(grid_45({phi: r for phi in PHI_GRID}, m).positive.sum())
+        assert count(r0 * (1 - 1e-9)) < cells <= count(r0 * (1 + 1e-9)), cells
+    out["tipping"] = tipping(unit, eta, m, out["usd_per_runtime_hour"]["median"])
     OUT.mkdir(exist_ok=True)
     (OUT / "e1_imputed_costs.json").write_text(json.dumps(out, indent=2))
     print(json.dumps(out, indent=2))
