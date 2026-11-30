@@ -45,9 +45,12 @@ def robustness_table(inputs, variants: dict, primary) -> pd.DataFrame:
     from gfb.run import analyze
 
     def row(name: str, res) -> dict:
+        note = variant_note(res)
+        if note:  # number not meaningful: leave the cells blank rather than print a misleading value
+            return {"variant": name, "n_units": len(res.units), "r": np.nan, "d_star_mid": np.nan, "count45": np.nan,
+                    "verdict": "ill_defined", "same_verdict": False, "note": note}
         return {"variant": name, "n_units": len(res.units), "r": res.r[PHI_PRIMARY], "d_star_mid": res.d_star.loc["mid", PHI_PRIMARY],
-                "count45": res.count45, "verdict": res.verdict, "same_verdict": res.verdict == primary.verdict,
-                "note": variant_note(res)}
+                "count45": res.count45, "verdict": res.verdict, "same_verdict": res.verdict == primary.verdict, "note": note}
 
     rows = [row("primary", primary)]
     for name, cfg in variants.items():

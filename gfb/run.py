@@ -70,6 +70,8 @@ def _eta_ref(inputs: Inputs, cfg: Config) -> tuple[float, dict[str, float]]:
 
 def _payments(inputs: Inputs, cfg: Config, phi: float) -> tuple[pd.Series, list[str]]:
     sel = select_costs(inputs.costs, cfg.cost_grades)
+    if cfg.budget_cost_ids:
+        sel = sel.assign(basis=sel.basis.mask(sel.cost_id.isin(cfg.budget_cost_ids), "budget"))
     dropped: list[str] = []
     if cfg.exclude_lb_violations and not sel.empty:
         fl = flag_lower_bounds(sel, inputs.dart_bounds)

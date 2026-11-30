@@ -52,6 +52,7 @@ class Config:
     aggregation: str = "ratio_of_sums"       # | "mean_of_ratios"
     price_basis: str = "nominal"             # | "cpi_2025"
     exclude_lb_violations: bool = False      # drop C-grade costs below the DART lower bound
+    budget_cost_ids: tuple[str, ...] = ()    # cost rows read as production budget (×φ) instead of payment (R19)
 
 
 PRIMARY = Config()
@@ -77,4 +78,6 @@ VARIANTS: dict[str, Config] = {
     "R16_curve_all_kr": replace(PRIMARY, curve_sample="korean_scripted_all"),
     "R17_no_sequel": replace(PRIMARY, sequel_dummy=False),
     "R18_mean_ratio": replace(PRIMARY, aggregation="mean_of_ratios"),
+    # added after η_K (design §13, 2026-11-30): press '제작비' quotes that may be producer cost, not Netflix payment
+    "R19_basis_budget": replace(PRIMARY, budget_cost_ids=("c01", "c03", "c05", "c09")),
 }

@@ -68,6 +68,7 @@ for c in lab.columns:
     t[c] = lab[c].values
 t.loc[t.title_id == "20221230_theglory", "release_pattern"] = "split"
 t.loc[t.title_id == "20221230_theglory", "notes"] = "Part 1 2022-12-30, Part 2 2023-03-10 (70-day gap)"
+t.loc[t.title_id.isin(["20231222_gyeongseongcreat", "20250307_whenlifegivesyou"]), "release_pattern"] = "batch"  # parts <=30 days apart (design sec. 4)
 t.to_csv(P, index=False, encoding="utf-8-sig")
 print(pd.crosstab(t.stratum.fillna("-"), [t.contract_type, t.release_date >= "2023-01-01"]))
 print(t[t.title_id.isin(list(DART_A) + ["20250425_weakheroclass2", "20221230_theglory"])][["title_id", "contract_type", "contract_grade", "franchise_id", "season_no", "release_pattern"]])

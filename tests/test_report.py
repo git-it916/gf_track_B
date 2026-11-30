@@ -12,6 +12,13 @@ def test_robustness_table_rows_and_flags(sim_inputs):
     assert t.same_verdict.dtype == bool
 
 
+def test_ill_defined_variant_has_blank_numbers(sim_inputs, monkeypatch):
+    monkeypatch.setattr("gfb.report.variant_note", lambda res: "ill-defined: test")
+    t = robustness_table(sim_inputs, {"R1_top1": VARIANTS["R1_top1"]}, analyze(sim_inputs, PRIMARY))
+    assert t[["r", "d_star_mid", "count45"]].isna().all().all()
+    assert (t.verdict == "ill_defined").all() and not t.same_verdict.any()
+
+
 def test_variant_failure_is_recorded_not_raised(sim_inputs):
     t = robustness_table(sim_inputs, {"bad": replace(PRIMARY, bench_year=1999)}, analyze(sim_inputs, PRIMARY))
     assert t.loc[t.variant == "bad", "verdict"].item().startswith("error:")
